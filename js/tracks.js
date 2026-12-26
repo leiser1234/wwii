@@ -3,8 +3,10 @@
    Ocean battles (Midway): latitude and longitude, moved between known positions. Distances in nautical miles. */
 (function (G) {
   const RAD = Math.PI / 180, KN = 1852 / 3600;
-  const hm = s => { const p = String(s).split(':').map(Number); return p[0] * 3600 + (p[1] || 0) * 60 + (p[2] || 0); };
-  const clock = (t, sec) => { const z = n => String(Math.floor(n)).padStart(2, '0'); return z(t / 3600) + ':' + z(t % 3600 / 60) + (sec ? ':' + z(t % 60) : ''); };
+  /* a battle of several days writes "20 10:00" for 10:00 on the 20th, and sets days to its first day so that clocks show the date too */
+  let day0 = 0, month = ''; const days = (d, m) => { day0 = d || 0; month = m || ''; };
+  const hm = s => { const q = String(s).split(' '), p = q[q.length - 1].split(':').map(Number); return (q.length > 1 ? (+q[0] - day0) * 86400 : 0) + p[0] * 3600 + (p[1] || 0) * 60 + (p[2] || 0); };
+  const clock = (t, sec) => { const z = n => String(Math.floor(n)).padStart(2, '0'); if (day0) return `${month} ${day0 + Math.floor(t / 86400)}, ${z(t % 86400 / 3600)}:${z(t % 3600 / 60)}`; return z(t / 3600) + ':' + z(t % 3600 / 60) + (sec ? ':' + z(t % 60) : ''); };
   const norm = a => ((a % 360) + 360) % 360, diff = (a, b) => ((a - b + 540) % 360) - 180;
 
   /* legs: [{t, course, speed, turn}] with turn in degrees a second. Returns at(t) -> {x, y, heading, speed, leg} */
@@ -32,7 +34,7 @@
       const z = P[P.length - 1]; return { at: z.at, heading: P.length > 1 ? sea(P[P.length - 2].at, z.at).bearing : 0, speed: 0, i: P.length - 1 };
     } };
   }
-  const api = { hm, clock, norm, diff, deadReckon, flat, sea, go, route, KN, RAD };
+  const api = { hm, clock, days, norm, diff, deadReckon, flat, sea, go, route, KN, RAD };
   if (typeof module !== 'undefined') module.exports = api; G.Tracks = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 /* Builds every track of a battle. Returns {unit id: at(t)} for ships and flights alike, so the chart, the game and the tests all read the same positions. */

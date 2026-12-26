@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WW2 Commander: track review</title>
+<style>
+:root{--paper:#e9e4d4;--sea:#dbe3df;--ink:#1d2b33;--soft:#5c6a6e;--line:#b9c1b8;--blue:#1f5a96;--red:#a8322a;--card:#f5f1e6}
+*{box-sizing:border-box}html,body{margin:0;height:100%}body{background:var(--paper);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 390px;height:100vh}
+header{grid-column:1/-1;display:flex;gap:14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}h1{font:600 18px Georgia,serif;margin:0 8px 0 0}
+button,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px 12px;cursor:pointer}button:hover{border-color:var(--soft)}button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#read{margin-left:auto;font-variant-numeric:tabular-nums}#chart{position:relative;min-height:0;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#clock{position:absolute;left:16px;top:12px;font:600 34px Georgia,serif;font-variant-numeric:tabular-nums;pointer-events:none}#leg{position:absolute;left:16px;top:62px;max-width:250px;font-size:13px;color:var(--soft);pointer-events:none}#cap{position:absolute;left:16px;bottom:14px;max-width:min(560px,70%);background:rgba(245,241,230,.94);border:1px solid var(--line);border-radius:4px;padding:9px 13px;pointer-events:none}#cap:empty{display:none}
+aside{border-left:1px solid var(--line);overflow:auto;padding:12px 16px 30px;background:var(--card)}aside h2{font:600 15px Georgia,serif;margin:20px 0 6px}aside h2:first-child{margin-top:0}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.tabs button{padding:4px 10px}.ev{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid var(--line);border-radius:0;padding:5px 0 5px 10px;margin:0 0 5px}.ev.us,.ev.gb{border-color:var(--blue)}.ev.jp,.ev.de{border-color:var(--red)}.ev.now{background:#e3ddc9}.ev b{font-variant-numeric:tabular-nums}
+small{color:var(--soft)}dt{font-weight:600;margin-top:12px}dd{margin:2px 0 0}dd em{display:block;font-style:normal;color:var(--blue);margin-top:3px}a{color:var(--blue)}li{margin-bottom:6px}ul{padding-left:18px;margin:6px 0}
+footer{grid-column:1/-1;display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}#t{flex:1;accent-color:var(--ink);min-width:80px}#play{min-width:76px}
+@media(max-width:860px){body{grid-template:auto 55vh auto auto/minmax(0,1fr);height:auto}aside{border-left:0;border-top:1px solid var(--line);grid-row:4}footer{grid-row:3}#read{margin-left:0}}
+</style></head><body>
+<header><h1>Track review</h1><button data-b="denmark">Denmark Strait</button><button data-b="midway">Midway</button><button id="est" aria-pressed="false">Show what is estimated</button><button id="fit">Reset view</button><span id="read"></span></header>
+<div id="chart"><canvas id="c" aria-label="Chart of ship and aircraft movements"></canvas><div id="clock"></div><div id="leg" hidden></div><div id="cap" aria-live="polite"></div></div>
+<aside><div class="tabs"><button data-p="ev">What happened</button><button data-p="q">Open questions</button><button data-p="d">Decisions</button><button data-p="s">Sources</button></div><div id="pane"></div></aside>
+<footer><button id="play">Play</button><input id="t" type="range" aria-label="Time"><label>Speed <select id="sp"></select></label></footer>
+<script src="js/tracks.js"></script><script src="js/data-denmark.js"></script><script src="js/data-midway.js"></script>
+<script>
+const T = Tracks, $ = s => document.querySelector(s), cv = $('#c'), g = cv.getContext('2d'), COL = { gb: '#1f5a96', us: '#1f5a96', de: '#a8322a', jp: '#a8322a' };
+let B, K, t = 0, playing = false, speed = 1, pane = 'ev', showEst = false, view = { x: 0, y: 0, k: 1 }, auto = true, last = 0, W = 0, H = 0, lastEv = null;
+const el = (tag, txt, cls) => { const e = document.createElement(tag); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; };
+const cosM = Math.cos(30 * T.RAD), flat = a => [a[1] * 60 * cosM, a[0] * 60];              // lat/long -> nautical miles on the page
+const pos = (id, at) => { const p = K.units[id].at(at); return B.unit === 'm' ? { x: p.x, y: p.y, h: p.heading, s: p.speed } : { x: flat(p.at)[0], y: flat(p.at)[1], h: p.heading, s: p.speed, i: p.i }; };
+const units = () => B.unit === 'm' ? B.ships : B.forces;
+const sx = x => W / 2 + (x - view.x) * view.k, sy = y => H / 2 - (y - view.y) * view.k;
+
+function load(id) {
+  B = BATTLES[id]; K = T.build(B); t = K.t0; playing = false; auto = true; lastEv = null; $('#play').textContent = 'Play'; $('#t').min = K.t0; $('#t').max = K.t1; $('#t').step = B.unit === 'm' ? 1 : 30;
+  const S = B.unit === 'm' ? [1, 5, 15, 40] : [60, 200, 500, 1200]; $('#sp').replaceChildren(...S.map(v => { const o = el('option', v + '×'); o.value = v; return o; })); speed = S[2]; $('#sp').value = speed;
+  document.querySelectorAll('[data-b]').forEach(b => b.setAttribute('aria-pressed', b.dataset.b === id)); side(); frame(1);
+}
+function side() {
+  document.querySelectorAll('[data-p]').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === pane)); const P = $('#pane'), src = a => [].concat(a).map(k => (B.sources[k] || [k === 'K' ? 'needs a source' : k])[0].split(',')[0]).join('; '); P.replaceChildren(); lastEv = null;
+  if (pane === 'ev') { P.append(el('small', B.date + '. ' + B.clock)); P.append(el('p', '')); for (const e of B.events) { const b = el('button', null, 'ev ' + e.side); b.append(el('b', e.t.slice(0, 5) + '  '), e.x, el('br'), el('small', src(e.src))); b.onclick = () => { t = T.hm(e.t); playing = false; $('#play').textContent = 'Play'; }; b.dataset.t = T.hm(e.t); P.append(b); } }
+  if (pane === 'q') { P.append(el('p', 'Where the record is unclear, and what I chose. Blue lines are questions for your historian.')); const d = el('dl'); for (const q of B.questions) { d.append(el('dt', q.q)); const a = el('dd', q.a); if (q.ask) a.append(el('em', q.ask)); d.append(a); } P.append(d); }
+  if (pane === 'd') for (const k in B.sides) { P.append(el('h2', B.sides[k].name + ': ' + B.sides[k].commander)); if (B.sides[k].after) P.append(el('small', B.sides[k].after)); const d = el('dl'); for (const q of B.decisions.filter(z => z.side === k)) d.append(el('dt', q.q), el('dd', 'In history: ' + q.hist)); P.append(d); }
+  if (pane === 's') { const u = el('ul'); for (const k in B.sources) { const l = el('li'), a = el('a', B.sources[k][0]); a.href = B.sources[k][1]; a.target = '_blank'; a.rel = 'noopener'; l.append(a); u.append(l); } P.append(u); }
+}
+function want() {
+  let P; if (B.unit === 'm') P = units().filter(s => s.main).map(s => pos(s.id, t)); else P = [flat([32, -181]), flat([27.9, -175.4])].map(a => ({ x: a[0], y: a[1] }));
+  const X = P.map(p => p.x), Y = P.map(p => p.y), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y), pad = B.unit === 'm' ? 1.45 : 1.02;
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k: Math.min(W / ((x1 - x0) * pad + (B.unit === 'm' ? 5000 : 4)), H / ((y1 - y0) * pad + (B.unit === 'm' ? 5000 : 4))) };
+}
+function frame(f) { const w = want(); if (!auto) return; view.x += (w.x - view.x) * f; view.y += (w.y - view.y) * f; view.k += (w.k - view.k) * f; }
+const halo = (s, x, y, c, f = '600 13px "Segoe UI",sans-serif', al = 'left') => { g.font = f; g.textAlign = al; g.lineWidth = 4; g.strokeStyle = 'rgba(219,227,223,.92)'; g.lineJoin = 'round'; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y); };
+let boxes = []; // keeps names from sitting on one another
+function label(s, x, y, c, f, r = 13) { g.font = f || '600 13px "Segoe UI",sans-serif'; const w = g.measureText(s).width, h = 16; for (const [dx, dy] of [[r, 4], [-r - w, 4], [-w / 2, -r - 3], [-w / 2, r + 13], [r, -r - 2], [r, r + 14], [-r - w, r + 14], [-r - w, -r - 2], [-w / 2, r + 30], [-w / 2, -r - 20]]) { const b = [x + dx, y + dy - 12, w, h]; if (!boxes.some(q => b[0] < q[0] + q[2] && b[0] + b[2] > q[0] && b[1] < q[1] + q[3] && b[1] + b[3] > q[1])) { boxes.push(b); return halo(s, b[0], y + dy, c, f); } } boxes.push([x + r, y - 8, w, h]); halo(s, x + r, y + 4, c, f); }
+function grid() {
+  g.fillStyle = '#dbe3df'; g.fillRect(0, 0, W, H); g.lineWidth = 1; g.strokeStyle = 'rgba(29,43,51,.09)'; g.beginPath();
+  if (B.unit === 'm') { const st = 5000; for (let x = Math.ceil((view.x - W / 2 / view.k) / st) * st; sx(x) < W; x += st) { g.moveTo(sx(x), 0); g.lineTo(sx(x), H); } for (let y = Math.ceil((view.y - H / 2 / view.k) / st) * st; sy(y) > 0; y += st) { g.moveTo(0, sy(y)); g.lineTo(W, sy(y)); } }
+  else { for (let o = -186; o <= -170; o++) { const x = sx(flat([0, o])[0]); g.moveTo(x, 0); g.lineTo(x, H); } for (let a = 24; a <= 36; a++) { const y = sy(a * 60); g.moveTo(0, y); g.lineTo(W, y); } } g.stroke();
+  if (B.unit !== 'm') { for (let o = -186; o <= -170; o++) { const v = o < -180 ? (360 + o) + '°E' : -o + (o === -180 ? '°' : '°W'); halo(v, sx(flat([0, o])[0]) + 4, H - 6, '#7b8789', '12px "Segoe UI",sans-serif'); } for (let a = 24; a <= 36; a++) if (sy(a * 60) > 80) halo(a + '°N', 6, sy(a * 60) - 5, '#7b8789', '12px "Segoe UI",sans-serif'); }
+  const u = B.unit === 'm' ? [[1852, '1 nautical mile'], [9260, '5 nautical miles']] : [[50, '50 nautical miles'], [10, '10 nautical miles']], s = u.find(z => z[0] * view.k > 60 && z[0] * view.k < 280) || u[0], L = s[0] * view.k; g.strokeStyle = '#1d2b33'; g.lineWidth = 2; g.beginPath(); g.moveTo(W - 20 - L, 24); g.lineTo(W - 20, 24); g.stroke(); halo(s[1], W - 20, 42, '#1d2b33', '12px "Segoe UI",sans-serif', 'right');
+  boxes = [[W - 40 - L, 0, L + 40, 48], [0, 0, 190, 60]];
+}
+function trail(id, side, from, thin) {
+  const st = B.unit === 'm' ? 10 : 300, est = p => { if (B.unit === 'm') { const l = K.units[id].at(p).leg; return l && (l.src === 'E' || l.src === 'K'); } const r = K.units[id].at(p), Q = K.units[id].pts; return (Q[r.i + 1] || Q[r.i]).kind === 'est'; };
+  g.strokeStyle = COL[side]; g.lineWidth = thin ? 1.3 : 2.4; g.globalAlpha = thin ? .55 : .8; let a = Math.max(from, K.t0);
+  while (a < t) { const b = Math.min(t, (Math.floor(a / st) + 1) * st), p = pos(id, a), q = pos(id, b); g.setLineDash(showEst && est((a + b) / 2) ? [5, 6] : []); g.lineDashOffset = 0; if (!(showEst && est((a + b) / 2) && Math.floor(a / st) % 2)) { g.beginPath(); g.moveTo(sx(p.x), sy(p.y)); g.lineTo(sx(q.x), sy(q.y)); g.stroke(); } a = b; }
+  g.setLineDash([]); g.globalAlpha = 1;
+}
+function hull(p, side, len, sunk) { const x = sx(p.x), y = sy(p.y); g.save(); g.translate(x, y); g.rotate(p.h * T.RAD); const L = Math.max(26, len * view.k), w = L * .2; g.beginPath(); g.moveTo(0, -L / 2); g.quadraticCurveTo(w * .75, -L * .15, w / 2, L * .42); g.lineTo(-w / 2, L * .42); g.quadraticCurveTo(-w * .75, -L * .15, 0, -L / 2); g.fillStyle = sunk ? '#8b9294' : COL[side]; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#f5f1e6'; g.stroke(); g.restore(); }
+function plane(p, side) { g.save(); g.translate(sx(p.x), sy(p.y)); g.rotate(p.h * T.RAD); g.fillStyle = COL[side]; g.strokeStyle = '#f5f1e6'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, -9); g.lineTo(2, -3); g.lineTo(10, 1); g.lineTo(10, 3); g.lineTo(2, 2); g.lineTo(1.5, 7); g.lineTo(4, 9); g.lineTo(-4, 9); g.lineTo(-1.5, 7); g.lineTo(-2, 2); g.lineTo(-10, 3); g.lineTo(-10, 1); g.lineTo(-2, -3); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+function draw() {
+  grid();
+  if (B.unit === 'm') {
+    const L = B.ships.filter(s => s.main || !auto); for (const s of L) trail(s.id, s.side, K.t0);
+    for (const s of L) { const gone = s.sunk && t >= T.hm(s.sunk), p = pos(s.id, t); if (s.id === 'hood' && t >= T.hm('06:00') && !gone) { g.fillStyle = 'rgba(190,90,30,.35)'; g.beginPath(); g.arc(sx(p.x), sy(p.y), 24, 0, 7); g.fill(); } hull(p, s.side, s.length || 190, gone); }
+    for (const s of L) { const p = pos(s.id, t); boxes.push([sx(p.x) - 11, sy(p.y) - 11, 22, 22]); } for (const s of L) { const p = pos(s.id, t); label(s.name + (s.sunk && t >= T.hm(s.sunk) ? ' (sunk)' : ''), sx(p.x), sy(p.y), COL[s.side], null, 17); }
+    const to = t < T.hm('06:00') ? 'hood' : 'pow', r = T.flat(K.units[to].at(t), K.units.bismarck.at(t)); $('#read').textContent = `${to === 'hood' ? 'Hood' : 'Prince of Wales'} to Bismarck: ${(r.range / 1000).toFixed(1)} km, ${(Math.round(r.range / .9144 / 100) * 100).toLocaleString('en-US')} yards`;
+  } else {
+    { const m = flat(B.island.at), x = sx(m[0]), y = sy(m[1]); g.strokeStyle = '#6f7a5a'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 7, 0, 7); g.stroke(); g.fillStyle = '#8d9a6d'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); label('Midway', x, y, '#4d5839'); }
+    for (const u of B.forces) trail(u.id, u.side, K.t0);
+    const F = B.flights.filter(f => { const r = K.units[f.id]; return t >= r.t0 && t <= r.t1; }); for (const f of F) trail(f.id, f.side, K.units[f.id].t0, 1);
+    if (showEst) for (const m of B.marks) { const p = flat(m.at), x = sx(p[0]), y = sy(p[1]); g.strokeStyle = '#6b5a1e'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); }
+    for (const u of B.forces) hull(pos(u.id, t), u.side, 0, u.id === 'kb' && t > T.hm('10:26')); for (const f of F) plane(pos(f.id, t), f.side);
+    for (const u of B.forces.concat(F)) { const p = pos(u.id, t); boxes.push([sx(p.x) - 9, sy(p.y) - 9, 18, 18]); } for (const u of B.forces) { const p = pos(u.id, t); label(u.short === 'TF 16' ? 'Enterprise, Hornet' : u.short === 'TF 17' ? 'Yorktown' : u.short, sx(p.x), sy(p.y), COL[u.side], null, 17); }
+    for (const f of F) { const p = pos(f.id, t); label(`${f.name} (${f.n})`, sx(p.x), sy(p.y), COL[f.side], '12px "Segoe UI",sans-serif'); }
+    if (showEst) for (const m of B.marks) { const p = flat(m.at); label(m.name, sx(p[0]), sy(p[1]), '#6b5a1e', 'italic 12px "Segoe UI",sans-serif', 9); }
+    const r = T.sea(K.units.tf16.at(t).at, K.units[t < T.hm('10:26') ? 'kb' : 'hiryu'].at(t).at); $('#read').textContent = `Enterprise to ${t < T.hm('10:26') ? 'the Japanese carriers' : 'Hiryu'}: ${r.nm.toFixed(0)} nautical miles`;
+  }
+  $('#clock').textContent = T.clock(t, B.unit === 'm'); $('#t').value = t;
+  let e = null; for (const q of B.events) if (T.hm(q.t) <= t) e = q; if (e !== lastEv) { lastEv = e; $('#cap').textContent = e ? e.x : ''; document.querySelectorAll('.ev').forEach(b => { const on = e && +b.dataset.t === T.hm(e.t) && b.textContent.includes(e.x); b.classList.toggle('now', !!on); if (on) b.scrollIntoView({ block: 'nearest' }); }); }
+}
+function size() { const r = $('#chart').getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); if (B) frame(1); }
+function loop(n) { const dt = Math.min(.1, (n - last) / 1000 || 0); last = n; if (playing) { t += dt * speed; if (t >= K.t1) { t = K.t1; playing = false; $('#play').textContent = 'Play'; } } frame(playing ? .06 : .2); draw(); requestAnimationFrame(loop); }
+$('#play').onclick = () => { if (t >= K.t1) t = K.t0; playing = !playing; $('#play').textContent = playing ? 'Pause' : 'Play'; }; $('#t').oninput = e => { t = +e.target.value; }; $('#sp').onchange = e => { speed = +e.target.value; };
+$('#fit').onclick = () => { auto = true; }; $('#est').onclick = e => { showEst = !showEst; e.currentTarget.setAttribute('aria-pressed', showEst); $('#leg').hidden = !showEst; $('#leg').textContent = 'Solid: from the record, or worked out from it. Dashed: estimated. ✕: where someone reported the enemy at the time.'; };
+document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => load(b.dataset.b)); document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { pane = b.dataset.p; side(); });
+let drag = null; cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); }; cv.onpointermove = e => { if (!drag) return; auto = false; view.x -= (e.clientX - drag[0]) / view.k; view.y += (e.clientY - drag[1]) / view.k; drag = [e.clientX, e.clientY]; }; cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+cv.addEventListener('wheel', e => { e.preventDefault(); auto = false; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, wx = view.x + (mx - W / 2) / view.k, wy = view.y - (my - H / 2) / view.k; view.k *= Math.exp(-e.deltaY * .0012); view.x = wx - (mx - W / 2) / view.k; view.y = wy + (my - H / 2) / view.k; }, { passive: false });
+addEventListener('resize', size); size(); load('denmark'); size(); requestAnimationFrame(loop);
+</script></body></html>

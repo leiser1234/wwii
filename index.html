@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WW2 Commander</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="glass" hidden></div>
+<div id="fade"><p id="fadeT"></p></div>
+<div id="labels"></div>
+<div id="ret" hidden></div>
+<div id="held" hidden>Click to let go of the view</div>
+<main id="menu">
+  <nav class="picks" id="picks" aria-label="Choose a battle"></nav>
+  <div class="title"><h1 id="mT"></h1><p class="when" id="mW"></p><p class="lead" id="mL"></p></div>
+  <div class="sides"><button class="side a" data-side="gb"></button><button class="side b" data-side="de"></button></div>
+  <div class="row tight"><button id="watchBtn" class="go">Watch it as it happened</button></div>
+  <div class="opts" id="opts"></div>
+  <div class="row"><button id="padBtn" class="plain">Controls and gamepad test</button><button id="srcBtn" class="plain">Sources and open questions</button><a class="btn plain" href="review.html">Track review chart</a></div>
+</main>
+<section id="council" class="sheet" hidden><h2 id="coT"></h2><p id="coP"></p><div id="coL"></div><div class="row"><button id="coGo" class="go">To the plotting table</button><button id="coBack" class="plain">Back</button></div></section>
+<section id="srcs" class="sheet" hidden><h2>Sources and open questions</h2><div id="srcL"></div><div class="row"><button id="srcX" class="go">Close</button></div></section>
+<header id="top" hidden>
+  <div class="clock"><b id="clk"></b><span id="rate"></span></div>
+  <div class="speed" id="spd"></div>
+  <div class="views"><button id="vP" title="M">Plotting table</button><button id="vB" title="M">Bridge</button><button id="vO" title="V">Outside</button><button id="helpB">How to</button><button id="menuB">Menu</button></div>
+</header>
+<div id="strip" hidden></div>
+<ol id="log" hidden></ol>
+<div id="card" hidden></div>
+<div id="panel" hidden><div id="ships"></div><div id="ords"></div></div>
+<div id="tale" hidden></div>
+<section id="help" class="sheet" hidden></section>
+<section id="report" class="sheet" hidden></section>
+<section id="padS" class="sheet" hidden></section>
+<section id="padT" class="sheet" hidden></section>
+<script src="lib/three.min.js"></script>
+<script src="js/tracks.js"></script>
+<script src="js/data-denmark.js"></script>
+<script src="js/data-midway.js"></script>
+<script src="js/data-britain.js"></script>
+<script src="js/coast.js"></script>
+<script src="js/briefs.js"></script>
+<script src="js/briefs-midway.js"></script>
+<script src="js/briefs-britain.js"></script>
+<script src="js/sim-sea.js"></script>
+<script src="js/sim-midway.js"></script>
+<script src="js/sim-britain.js"></script>
+<script src="js/models-sea.js"></script>
+<script src="js/models-air.js"></script>
+<script src="js/scene-sea.js"></script>
+<script src="js/scene-air.js"></script>
+<script src="js/plot-sea.js"></script>
+<script src="js/plot-air.js"></script>
+<script src="js/kit-midway.js"></script>
+<script src="js/kit-britain.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/pad.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
